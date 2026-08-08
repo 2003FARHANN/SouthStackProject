@@ -1,0 +1,17 @@
+{
+  "name": "southstack-distributed-agentic",
+  "version": "1.2.0",
+  "description": "Clean submit-ready distributed agentic AI coding system with HTTPS LAN, WebRTC, WebLLM chat, and resilient model loading.",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.3"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

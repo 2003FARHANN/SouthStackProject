@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SouthStack Studio</title>
+
+  <script src="/vendor/monaco/vs/loader.js"></script>
+  <script src="/vendor/jszip/jszip.min.js"></script>
+
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div id="titlebar">
+    <div class="brand">
+      <span class="logo">SouthStack</span>
+      <span class="tag">Minimal distributed coding workspace</span>
+    </div>
+
+    <div class="title-controls">
+      <div class="inline-group">
+        <input id="nickname-input" class="tb-input narrow" type="text" placeholder="Nickname">
+        <select id="role-select" class="tb-input narrow">
+          <option value="host">Host</option>
+          <option value="peer">Peer</option>
+        </select>
+      </div>
+
+      <div class="inline-group wrap-row">
+        <button id="create-room-btn" class="tb-btn primary">Create Room</button>
+        <input id="join-room-input" class="tb-input narrow" type="text" maxlength="6" placeholder="ROOM">
+        <button id="join-room-btn" class="tb-btn">Join</button>
+        <button id="copy-room-link-btn" class="tb-btn">Copy Link</button>
+        <button id="leave-room-btn" class="tb-btn danger-soft">Leave</button>
+      </div>
+
+      <div class="inline-group wrap-row">
+        <select id="model-select" class="tb-input model-select">
+          <option value="Qwen2.5-Coder-0.5B-Instruct-q4f16_1-MLC" selected>Qwen2.5 Coder 0.5B (WebLLM)</option>
+          <option value="Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC">Qwen2.5 Coder 1.5B (WebLLM)</option>
+          <option value="Qwen2.5-Coder-3B-Instruct-q4f16_1-MLC">Qwen2.5 Coder 3B (WebLLM)</option>
+          <option value="Qwen2.5-0.5B-Instruct-q4f16_1-MLC">Qwen2.5 0.5B (WebLLM)</option>
+          <option value="Qwen2.5-1.5B-Instruct-q4f16_1-MLC">Qwen2.5 1.5B (WebLLM)</option>
+          <option value="Llama-3.2-1B-Instruct-q4f16_1-MLC">Llama 3.2 1B (WebLLM)</option>
+        </select>
+        <button id="load-model-btn" class="tb-btn success">Load Model</button>
+        <button id="retry-model-btn" class="tb-btn">Retry</button>
+        <button id="cancel-model-btn" class="tb-btn">Cancel</button>
+        <button id="model-diagnostics-btn" class="tb-btn">Diagnostics</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="statusbar">
+    <div class="status-pill" id="socket-status-pill">Socket: connecting</div>
+    <div class="status-pill" id="room-status-pill">Room: none</div>
+    <div class="status-pill" id="role-status-pill">Role: Host</div>
+    <div class="status-pill" id="model-status-pill">Model: offline</div>
+    <div class="status-pill" id="project-status-pill">Project: idle</div>
+  </div>
+
+  <div id="main">
+    <aside id="sidebar">
+      <section class="panel">
+        <div class="panel-title-row">
+          <div class="panel-title">Collaboration</div>
+          <span id="collab-connection-pill" class="status-pill neutral small-pill">Offline</span>
+        </div>
+        <div class="room-summary-grid">
+          <div class="mini-card">
+            <span class="mini-label">Room code</span>
+            <strong id="room-code-display">------</strong>
+          </div>
+          <div class="mini-card">
+            <span class="mini-label">Participants</span>
+            <strong id="participant-count">1</strong>
+          </div>
+        </div>
+        <div class="kv-row"><span>Client ID</span><strong id="client-id-display">...</strong></div>
+        <div class="kv-row"><span>Host</span><strong id="host-display">...</strong></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">Peers / Agents</div>
+        <div id="peer-list" class="list-block"></div>
+      </section>
+
+      <section class="panel files-panel grow-panel">
+        <div class="panel-title-row">
+          <div class="panel-title">Explorer</div>
+          <div class="inline-row compact-row wrap-row">
+            <button id="new-file-btn" class="mini-btn" title="New file">＋</button>
+            <button id="new-folder-btn" class="mini-btn" title="New folder">📁</button>
+            <button id="rename-entry-btn" class="mini-btn" title="Rename selected item">✎</button>
+            <button id="delete-file-btn" class="mini-btn danger" title="Delete selected item">🗑</button>
+          </div>
+        </div>
+        <div class="inline-row space-top">
+          <input id="new-file-input" class="field" type="text" placeholder="main.js or src/app.py" />
+        </div>
+        <div class="helper-note tiny-note">Select a folder first to create files inside it. Nested paths like <code>src/app.js</code> are supported.</div>
+        <div id="file-list" class="list-block files-list tree-list"></div>
+        <div class="inline-row space-top wrap-row">
+          <button id="download-file-btn" class="tb-btn">Download File</button>
+          <button id="export-zip-btn" class="tb-btn">Download Project</button>
+          <button id="push-snapshot-btn" class="tb-btn">Push Snapshot</button>
+        </div>
+      </section>
+    </aside>
+
+    <section id="workspace">
+      <div id="editor-toolbar">
+        <div>
+          <strong id="active-file-label">main.js</strong>
+          <span id="editor-mode-note">Host can edit and orchestrate.</span>
+        </div>
+        <div class="inline-row wrap-row">
+          <span id="editor-permission-pill" class="status-pill neutral small-pill">Local editing</span>
+          <div class="mode-switch" role="tablist" aria-label="Workspace mode">
+            <button id="workspace-code-btn" class="mode-switch-btn active" type="button">Code</button>
+            <button id="workspace-builder-btn" class="mode-switch-btn" type="button">UI Builder</button>
+          </div>
+          <button id="run-file-btn" class="tb-btn">Run</button>
+          <button id="auto-debug-btn" class="tb-btn warning">Auto Debug</button>
+        </div>
+      </div>
+
+      <div id="monaco-container"></div>
+
+      <div id="builder-workspace" class="hidden">
+        <div class="builder-shell">
+          <aside class="builder-column builder-column-left">
+            <div class="panel-title-row">
+              <div class="panel-title">Builder Assets</div>
+              <span id="builder-sync-pill" class="status-pill neutral small-pill">Local</span>
+            </div>
+            <div class="helper-note tiny-note">Drag blocks into the canvas, apply starter templates, and co-build screens with peers without overwrite conflicts.</div>
+            <div class="builder-template-strip space-top">
+              <button id="builder-template-landing-btn" class="tb-btn tiny">Landing</button>
+              <button id="builder-template-dashboard-btn" class="tb-btn tiny">Dashboard</button>
+              <button id="builder-template-mobile-btn" class="tb-btn tiny">Mobile</button>
+            </div>
+            <div id="builder-palette" class="builder-palette space-top"></div>
+            <div class="builder-reference-block space-top">
+              <div class="panel-title small-title">Layers</div>
+              <div id="builder-layer-list" class="builder-layer-list space-top"></div>
+            </div>
+            <div class="builder-reference-block space-top">
+              <div class="panel-title small-title">Reference UI Image</div>
+              <input id="builder-reference-input" class="field hidden" type="file" accept="image/*" capture="environment">
+              <div class="inline-row wrap-row compact-row space-top">
+                <button id="builder-reference-upload-btn" class="tb-btn tiny" type="button">Upload / Replace</button>
+                <button id="builder-capture-reference-btn" class="tb-btn tiny" type="button">Capture Photo</button>
+              </div>
+              <div id="builder-reference-meta" class="helper-note tiny-note space-top">Optional shared reference image. Use it to guide an editable scaffold, not for pixel-perfect cloning.</div>
+              <div id="builder-reference-preview" class="builder-reference-preview">No reference image uploaded.</div>
+              <div class="inline-row wrap-row compact-row space-top">
+                <button id="builder-generate-from-reference-btn" class="tb-btn tiny primary">Generate from Reference</button>
+                <button id="builder-toggle-reference-btn" class="tb-btn tiny">Hide Ref</button>
+                <button id="builder-add-reference-image-btn" class="tb-btn tiny">Add to Canvas</button>
+                <button id="builder-clear-reference-btn" class="tb-btn tiny">Clear Ref</button>
+              </div>
+            </div>
+          </aside>
+
+          <div class="builder-stage-area">
+            <div class="builder-stage-toolbar">
+              <div class="builder-stage-toolbar-main">
+                <div class="builder-tool-group">
+                  <button id="builder-toggle-left-btn" class="tb-btn tiny">Assets</button>
+                  <button id="builder-toggle-right-btn" class="tb-btn tiny">Inspector</button>
+                  <button id="builder-focus-btn" class="tb-btn tiny">Studio</button>
+                </div>
+                <div class="builder-tool-group">
+                  <button id="builder-voice-toolbar-btn" class="tb-btn tiny">🎤 Prompt</button>
+                  <button id="builder-reference-toolbar-upload-btn" class="tb-btn tiny">Upload Ref</button>
+                  <button id="builder-reference-toolbar-generate-btn" class="tb-btn tiny primary">Generate Ref UI</button>
+                  <button id="builder-reference-toolbar-toggle-btn" class="tb-btn tiny">Show Ref</button>
+                </div>
+                <div class="builder-tool-group">
+                  <button id="builder-push-btn" class="tb-btn tiny">Sync Builder</button>
+                  <button id="builder-save-html-btn" class="tb-btn tiny">Save HTML</button>
+                  <button id="builder-save-json-btn" class="tb-btn tiny">Save JSON</button>
+                  <button id="builder-clear-btn" class="tb-btn tiny danger-soft">Clear Canvas</button>
+                </div>
+              </div>
+              <div class="builder-stage-toolbar-secondary">
+                <div class="builder-tool-group builder-chip-group">
+                  <button id="builder-preset-desktop-btn" class="builder-chip-btn active" type="button">Desktop</button>
+                  <button id="builder-preset-tablet-btn" class="builder-chip-btn" type="button">Tablet</button>
+                  <button id="builder-preset-mobile-btn" class="builder-chip-btn" type="button">Mobile</button>
+                </div>
+                <div class="builder-tool-group builder-canvas-settings">
+                  <label class="builder-inline-field"><span>W</span><input id="builder-canvas-width-input" class="field" type="number" min="640" max="2200" step="10"></label>
+                  <label class="builder-inline-field"><span>H</span><input id="builder-canvas-height-input" class="field" type="number" min="420" max="2200" step="10"></label>
+                  <label class="builder-inline-field builder-inline-color"><span>BG</span><input id="builder-canvas-bg-input" class="field" type="color"></label>
+                </div>
+                <div class="builder-tool-group builder-chip-group">
+                  <button id="builder-zoom-out-btn" class="builder-chip-btn" type="button">−</button>
+                  <span id="builder-zoom-value" class="builder-toolbar-note">100%</span>
+                  <button id="builder-zoom-fit-btn" class="builder-chip-btn" type="button">Fit</button>
+                  <button id="builder-zoom-in-btn" class="builder-chip-btn" type="button">+</button>
+                </div>
+              </div>
+              <div class="builder-stage-toolbar-footer">
+                <div id="builder-sync-note" class="helper-note tiny-note">Builder mode ready. Drag blocks to compose a UI collaboratively.</div>
+                <div id="builder-canvas-meta" class="builder-toolbar-note">Canvas 1440 × 900</div>
+              </div>
+            </div>
+            <div id="builder-canvas-shell" class="builder-canvas-shell" tabindex="0">
+              <div id="builder-canvas-viewport" class="builder-canvas-viewport">
+                <div id="builder-canvas-frame" class="builder-canvas-frame">
+                  <div id="builder-reference-overlay" class="builder-reference-overlay hidden"></div>
+                  <div id="builder-canvas" class="builder-canvas" tabindex="0"></div>
+                </div>
+              </div>
+              <div id="builder-reference-dock" class="builder-reference-dock hidden">
+                <div class="builder-reference-dock-top">
+                  <span>Shared Reference</span>
+                  <div>
+                    <button id="builder-reference-expand-btn" class="mini-btn" type="button">Expand</button>
+                    <button id="builder-reference-minimize-btn" class="mini-btn" type="button">Hide</button>
+                  </div>
+                </div>
+                <button id="builder-reference-dock-preview" class="builder-reference-dock-preview" type="button">
+                  <img id="builder-reference-dock-image" alt="Shared reference preview">
+                </button>
+                <div id="builder-reference-dock-meta" class="builder-reference-dock-meta"></div>
+              </div>
+            </div>
+          </div>
+
+          <aside class="builder-column builder-column-right">
+            <div class="panel-title">Builder Agent</div>
+            <textarea id="builder-prompt" class="prompt-box" rows="7" placeholder="Example: Build a premium SaaS dashboard with a dark sidebar, KPI cards, revenue chart card, team activity rail, and a polished hero header."></textarea>
+            <div class="inline-row wrap-row compact-row space-top">
+              <button id="builder-voice-prompt-btn" class="tb-btn tiny" type="button">🎤 Voice Prompt</button>
+              <button id="builder-clear-prompt-btn" class="tb-btn tiny" type="button">Clear</button>
+              <div id="builder-voice-status" class="helper-note tiny-note">Builder voice prompt ready.</div>
+            </div>
+            <div class="inline-row wrap-row compact-row space-top">
+              <button id="builder-generate-btn" class="tb-btn primary full">Agent Build UI</button>
+              <button id="builder-save-agent-file-btn" class="tb-btn">Save + Open</button>
+            </div>
+            <div id="builder-agent-note" class="helper-note tiny-note space-top">SouthStack now uses four builder modes: Fast Template for obvious requests, Structured Builder for prompt-shaped layouts, Reference-Guided for shared image scaffolds, and AI Refine only when the local model adds real value.</div>
+            <div class="builder-divider"></div>
+            <div class="panel-title-row">
+              <div class="panel-title">Selected Component</div>
+              <span id="builder-lock-pill" class="status-pill neutral small-pill">Unlocked</span>
+            </div>
+            <div id="builder-inspector" class="builder-inspector">
+              <label class="builder-field">
+                <span>Text / Label</span>
+                <textarea id="builder-prop-text" class="prompt-box builder-mini-textarea" rows="3" placeholder="Selected component text"></textarea>
+              </label>
+              <div class="builder-grid-2">
+                <label class="builder-field"><span>X</span><input id="builder-prop-x" class="field" type="number" step="1"></label>
+                <label class="builder-field"><span>Y</span><input id="builder-prop-y" class="field" type="number" step="1"></label>
+                <label class="builder-field"><span>Width</span><input id="builder-prop-w" class="field" type="number" step="1"></label>
+                <label class="builder-field"><span>Height</span><input id="builder-prop-h" class="field" type="number" step="1"></label>
+              </div>
+              <div class="builder-grid-2">
+                <label class="builder-field"><span>Background</span><input id="builder-prop-bg" class="field" type="color"></label>
+                <label class="builder-field"><span>Text Color</span><input id="builder-prop-color" class="field" type="color"></label>
+                <label class="builder-field"><span>Radius</span><input id="builder-prop-radius" class="field" type="number" step="1" min="0" max="64"></label>
+                <label class="builder-field"><span>Font</span><input id="builder-prop-font" class="field" type="number" step="1" min="10" max="64"></label>
+              </div>
+            </div>
+            <div class="inline-row wrap-row compact-row space-top">
+              <button id="builder-duplicate-btn" class="tb-btn tiny">Duplicate</button>
+              <button id="builder-delete-btn" class="tb-btn tiny danger-soft">Delete</button>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      <div id="terminal-panel">
+        <div class="panel-head terminal-head-wrap">
+          <div class="terminal-head-copy">
+            <span>Terminal / Agent Log</span>
+            <div class="terminal-meta-row">
+              <span id="terminal-status-pill" class="status-pill neutral small-pill">Idle</span>
+              <code id="terminal-command" class="filename-preview">No run yet</code>
+            </div>
+          </div>
+          <div class="inline-row compact-row wrap-row">
+            <button id="copy-terminal-btn" class="tb-btn tiny">Copy</button>
+            <button id="clear-terminal-btn" class="tb-btn tiny">Clear</button>
+          </div>
+        </div>
+        <div id="terminal-output"></div>
+      </div>
+    </section>
+
+    <aside id="rightbar">
+      <section class="panel">
+        <div class="panel-title">Distributed Build Control</div>
+        <textarea id="project-prompt" class="prompt-box" rows="7" placeholder="Example: Build a chat app with frontend, websocket backend, styling, and a README."></textarea>
+        <div class="inline-row space-top wrap-row">
+          <button id="voice-prompt-btn" class="tb-btn">🎤 Voice Prompt</button>
+          <div id="voice-status" class="helper-note">Voice prompt ready.</div>
+        </div>
+        <div class="inline-row space-top">
+          <button id="start-build-btn" class="tb-btn primary full">Start Distributed Build</button>
+        </div>
+        <div id="model-progress-wrap" class="progress-wrap hidden">
+          <div id="model-progress-text">Loading model...</div>
+          <div class="progress-track"><div id="model-progress-fill"></div></div>
+          <div id="model-help-note" class="helper-note tiny-note space-top">Start with Qwen 0.5B. First-time load downloads model files on each laptop.</div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">Execution Settings</div>
+        <input id="runner-url-input" class="field" type="text" placeholder="Self-hosted Piston base URL (optional)">
+        <input id="local-compiler-url-input" class="field space-top" type="text" placeholder="Local compiler URL, e.g. http://localhost:2000">
+        <div class="helper-note space-top">JS, HTML, and Python run directly in the browser. Many other languages run through a self-hosted Piston endpoint or the local compiler microservice.</div>
+      </section>
+
+      <section class="panel chat-panel">
+        <div class="assistant-head-row">
+          <div class="panel-title">WebLLM Agent Chat</div>
+          <div class="inline-row compact-row wrap-row chat-head-actions">
+            <button id="new-chat-btn" class="tb-btn tiny">New Chat</button>
+            <button id="clear-chat-btn" class="tb-btn tiny">Clear</button>
+            <button id="rename-chat-btn" class="tb-btn tiny">Rename</button>
+            <button id="delete-chat-btn" class="tb-btn tiny">Delete</button>
+            <span id="apply-target-badge" class="status-pill neutral small-pill">Target: main.js</span>
+          </div>
+        </div>
+        <div class="assistant-sessions-row space-top">
+          <div class="inline-row compact-row wrap-row session-head-row">
+            <span class="helper-note tiny-note">Saved chats</span>
+            <span id="chat-session-room-badge" class="status-pill neutral small-pill">Room: local</span>
+          </div>
+          <div id="chat-session-list" class="chat-session-list"></div>
+        </div>
+        <div class="assistant-options-row space-top">
+          <div class="inline-row wrap-row compact-row">
+            <label class="toggle-chip">
+              <input id="force-file-context-toggle" type="checkbox">
+              <span>Use active file</span>
+            </label>
+            <label class="toggle-chip">
+              <input id="chat-self-check-toggle" type="checkbox" checked>
+              <span>Polish replies</span>
+            </label>
+          </div>
+          <div class="inline-row wrap-row compact-row chat-mode-row">
+            <label class="mode-label" for="chat-mode-select">Chat mode</label>
+            <select id="chat-mode-select" class="tb-input compact-select">
+              <option value="auto" selected>Auto</option>
+              <option value="standalone">Standalone</option>
+              <option value="active">Active file</option>
+              <option value="related">Related files</option>
+              <option value="code">Code only</option>
+            </select>
+          </div>
+          <span id="chat-context-note" class="helper-note tiny-note">Auto mode keeps generic prompts standalone and pulls code context only when it helps.</span>
+        </div>
+        <div class="chip-row space-top">
+          <button class="chip-btn" data-chat-preset="explain">Explain file</button>
+          <button class="chip-btn" data-chat-preset="refactor">Refactor file</button>
+          <button class="chip-btn" data-chat-preset="tests">Write tests</button>
+          <button class="chip-btn" data-chat-preset="fresh">Generate fresh file</button>
+        </div>
+        <div class="quick-action-row space-top">
+          <button id="chat-debug-btn" class="tb-btn secondary full">Ask agent to debug active file</button>
+        </div>
+        <div id="chat-messages" class="chat-messages">
+          <div class="chat-empty">Load the model, then chat with the local agent using text or voice.</div>
+        </div>
+        <div id="chat-fresh-note" class="helper-note tiny-note space-top">Recommended: use <strong>New Chat</strong> before a fresh standalone question. Switch to <strong>Active file</strong> only when you want file-aware help.</div>
+        <div class="inline-row space-top wrap-row">
+          <button id="ai-voice-toggle-btn" class="tb-btn">🔇 AI Voice OFF</button>
+          <div id="chat-voice-status" class="helper-note">Mic ready.</div>
+        </div>
+        <div class="chat-input-wrap space-top">
+          <textarea id="chat-input" class="prompt-box chat-input" rows="3" placeholder="Ask the WebLLM agent about the active file, debugging, refactoring, or code generation..."></textarea>
+          <div class="inline-row space-top">
+            <button id="chat-mic-btn" class="tb-btn">🎤 Mic</button>
+            <button id="send-chat-btn" class="tb-btn primary full">Send</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">Project Context</div>
+        <pre id="context-preview" class="code-preview">No project context yet.</pre>
+      </section>
+
+      <section class="panel grow">
+        <div class="panel-title">Live Task Dashboard</div>
+        <div id="dashboard-summary" class="summary-grid"></div>
+        <div id="task-list" class="task-list"></div>
+      </section>
+    </aside>
+  </div>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <div id="diff-modal" class="modal-backdrop hidden" aria-hidden="true">
+    <div class="modal-card diff-card">
+      <div class="modal-head">
+        <div>
+          <div class="panel-title">Draft Preview</div>
+          <div id="diff-meta" class="helper-note tiny-note">Compare the AI draft with your current file before applying it.</div>
+        </div>
+        <button id="diff-close-btn" class="tb-btn tiny">Close</button>
+      </div>
+      <div class="diff-grid">
+        <div class="diff-pane">
+          <div class="diff-title">Current file</div>
+          <pre id="diff-old" class="diff-pre"></pre>
+        </div>
+        <div class="diff-pane">
+          <div class="diff-title">AI draft</div>
+          <pre id="diff-new" class="diff-pre"></pre>
+        </div>
+      </div>
+      <div class="inline-row wrap-row compact-row space-top diff-actions">
+        <button id="diff-apply-btn" class="tb-btn primary">Apply to active file</button>
+        <button id="diff-new-file-btn" class="tb-btn">Apply as new file</button>
+        <button id="diff-insert-btn" class="tb-btn">Insert at cursor</button>
+        <button id="diff-replace-selection-btn" class="tb-btn">Replace selection</button>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
