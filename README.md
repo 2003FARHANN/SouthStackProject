@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # SouthStack Studio — Clean Submit Build
 
 
@@ -141,3 +142,6 @@ Open `https://localhost:3443` on the host and `https://HOST-IP:3443` on peers. A
 - Use **Diagnostics** if model loading stalls.
 - Use **Cancel** then **Retry** if the first load hangs.
 - First-time model download still requires internet access on each laptop.
+=======
+# SouthStackProject
+>>>>>>> 88b2a63f84c783f616c9f45e0108d529793a6ad6
